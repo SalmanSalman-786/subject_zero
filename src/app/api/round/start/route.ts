@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readFullTeamSession } from "@/lib/session.server";
 import { getServerClient } from "@/lib/supabase/server";
+import { TEAM_MAX_DURATION_SECONDS } from "@/lib/game/admin-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export async function POST() {
     const [teamRes, membersRes] = await Promise.all([
       supabase
         .from("teams")
-        .select("id, progress, current_round_started_at, lobby_ready, finished_at")
+        .select("id, progress, started_at, current_round_started_at, lobby_ready, finished_at")
         .eq("id", session.teamId)
         .single(),
       supabase
@@ -43,6 +44,23 @@ export async function POST() {
     const team = teamRes.data;
     if (!team || team.finished_at || !team.lobby_ready) {
       return NextResponse.json({ error: "Invalid squad state" }, { status: 400 });
+    }
+
+    if (team.started_at) {
+      const teamElapsedSec = Math.max(
+        0,
+        Math.floor((Date.now() - new Date(team.started_at).getTime()) / 1000)
+      );
+      if (teamElapsedSec >= TEAM_MAX_DURATION_SECONDS && (team.progress ?? 0) < 20) {
+        await supabase
+          .from("teams")
+          .update({ finished_at: new Date().toISOString() })
+          .eq("id", session.teamId);
+        return NextResponse.json(
+          { error: "Investigation failed: 100-minute time limit exceeded.", failed: true },
+          { status: 403 }
+        );
+      }
     }
 
     // Determine current round

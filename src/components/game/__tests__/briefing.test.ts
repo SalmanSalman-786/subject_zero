@@ -13,11 +13,13 @@ describe("InvestigationBriefing Protocols Verification", () => {
     expect(p1.tag).toBe("CRITICAL");
   });
 
-  it("includes 10-minute round timer and auto-advance rule as protocol 02", () => {
+  it("includes 10-minute round timer and 100-minute overall limit as protocol 02", () => {
     const p2 = INVESTIGATION_PROTOCOLS[1];
     expect(p2.number).toBe("02");
-    expect(p2.title).toContain("10-MINUTE TIMER");
-    expect(p2.description).toContain("auto-advance");
+    expect(p2.title).toContain("10-MINUTE ROUND TIMER");
+    expect(p2.title).toContain("100-MINUTE SQUAD LIMIT");
+    expect(p2.description).toContain("auto-advances");
+    expect(p2.description).toContain("100-minute");
   });
 
   it("includes team communication and collective play rule as protocol 03", () => {

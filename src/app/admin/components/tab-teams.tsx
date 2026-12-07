@@ -150,15 +150,17 @@ export function TabTeams({ teams, gameStatus, serverTime, onRefresh }: TabTeamsP
     return null;
   }
 
-  // Sort teams strictly:
+  // Sort teams strictly: completed -> in-progress -> failed/timed-out
   const sortedTeams = [...teams].sort((a, b) => {
-    const aFinished = a.finished_at !== null || a.progress >= 20;
-    const bFinished = b.finished_at !== null || b.progress >= 20;
+    const aCompleted = a.progress >= 20;
+    const bCompleted = b.progress >= 20;
+    const aFailed = a.finished_at !== null && a.progress < 20;
+    const bFailed = b.finished_at !== null && b.progress < 20;
 
-    if (aFinished && !bFinished) return -1;
-    if (!aFinished && bFinished) return 1;
+    if (aCompleted && !bCompleted) return -1;
+    if (!aCompleted && bCompleted) return 1;
 
-    if (aFinished && bFinished) {
+    if (aCompleted && bCompleted) {
       const durA = getTeamDuration(a) ?? Infinity;
       const durB = getTeamDuration(b) ?? Infinity;
       if (durA !== durB) return durA - durB;
@@ -168,15 +170,17 @@ export function TabTeams({ teams, gameStatus, serverTime, onRefresh }: TabTeamsP
       return timeA - timeB;
     }
 
+    if (aFailed !== bFailed) return aFailed ? 1 : -1;
+
     if (b.progress !== a.progress) return b.progress - a.progress;
     return a.attempts - b.attempts;
   });
 
-  // Calculate rank for finished teams
+  // Calculate rank only for completed (20/20) teams
   let rankCounter = 0;
   const teamRanks = new Map<string, number>();
   for (const t of sortedTeams) {
-    if (t.finished_at !== null || t.progress >= 20) {
+    if (t.progress >= 20) {
       rankCounter++;
       teamRanks.set(t.id, rankCounter);
     }
@@ -421,11 +425,13 @@ export function TabTeams({ teams, gameStatus, serverTime, onRefresh }: TabTeamsP
               filteredTeams.map((team) => {
                 const stalled = isTeamStalled(team.last_attempt_at, gameStatus, nowMs);
                 const bruteForcing = isTeamBruteForcing(team.current_question_wrong_attempts);
-                const isFinished = team.finished_at !== null || team.progress >= 20;
+                const isCompleted = team.progress >= 20;
+                const isFailed = team.finished_at !== null && team.progress < 20;
+                const isFinished = isCompleted || isFailed;
                 const rank = teamRanks.get(team.id);
 
-                let rankBadge = "—";
-                let rankBadgeClass = "text-white/40";
+                let rankBadge = isFailed ? "✕" : "—";
+                let rankBadgeClass = isFailed ? "text-rose-400 font-bold" : "text-white/40";
                 if (rank === 1) {
                   rankBadge = "🥇 #1";
                   rankBadgeClass = "text-amber-300 font-bold bg-amber-950/20 px-1.5 py-0.5 border border-amber-400/40";
@@ -442,8 +448,10 @@ export function TabTeams({ teams, gameStatus, serverTime, onRefresh }: TabTeamsP
 
                 // Row Highlighting:
                 let rowHighlightClass = "hover:bg-slate-850";
-                if (isFinished) {
+                if (isCompleted) {
                   rowHighlightClass = "bg-emerald-950/20 border-l-2 border-l-emerald-500 hover:bg-emerald-950/30";
+                } else if (isFailed) {
+                  rowHighlightClass = "bg-rose-950/20 border-l-2 border-l-rose-500/70 hover:bg-rose-950/30";
                 } else if (bruteForcing) {
                   rowHighlightClass = "bg-rose-950/30 border-l-4 border-l-rose-500 hover:bg-rose-950/40";
                 } else if (stalled) {
@@ -454,17 +462,22 @@ export function TabTeams({ teams, gameStatus, serverTime, onRefresh }: TabTeamsP
                 let statusLabel = "WAITING";
                 let statusBadgeClass = "border-white/20 text-white/50";
 
-                if (isFinished) {
+                if (isCompleted) {
                   statusLabel = "FINISHED";
                   statusBadgeClass = "border-emerald-500 text-emerald-400 bg-emerald-950/40";
+                } else if (isFailed) {
+                  statusLabel = "FAILED (TIMEOUT)";
+                  statusBadgeClass = "border-rose-500 text-rose-400 bg-rose-950/40";
                 } else if (team.started_at !== null || team.attempts > 0) {
                   statusLabel = "IN PROGRESS";
                   statusBadgeClass = "border-cyan-400 text-cyan-300 bg-cyan-950/40";
                 }
 
                 const roomNum = Math.min(5, Math.floor(team.progress / 4) + 1);
-                const progressText = isFinished
+                const progressText = isCompleted
                   ? "Concluded · 20/20"
+                  : isFailed
+                  ? `Timed Out · ${team.progress}/20`
                   : `Room ${roomNum} · ${team.progress}/20`;
 
                 // Total duration formatting

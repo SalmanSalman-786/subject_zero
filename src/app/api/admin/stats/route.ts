@@ -56,7 +56,7 @@ export async function GET() {
     const teams = teamsRes.data || [];
 
     const teamsTotal = teams.length;
-    const teamsFinished = teams.filter((t) => t.finished_at !== null).length;
+    const teamsFinished = teams.filter((t) => t.progress >= 20).length;
 
     // Room breakdown (progress 0..3 -> Room 1; 4..7 -> Room 2; 8..11 -> Room 3; 12..15 -> Room 4; 16..19 -> Room 5; 20 -> Finished)
     const teamsPerRoom = {
@@ -69,7 +69,7 @@ export async function GET() {
     };
 
     teams.forEach((t) => {
-      if (t.finished_at !== null || t.progress >= 20) {
+      if (t.progress >= 20) {
         teamsPerRoom.finished++;
       } else {
         const roomIdx = Math.min(4, Math.floor(t.progress / 4));

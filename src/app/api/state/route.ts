@@ -9,7 +9,13 @@ import {
 import { GAME_CONTENT } from "@/lib/game/content.server";
 import { readFullTeamSession, UnauthorizedError } from "@/lib/session.server";
 import { checkRateLimit, getClientIp, RATE_LIMIT_CONFIG } from "@/lib/rate-limits";
-import { computeRoundDurations, sumRoundDurations, formatDurationMmSs, RoundBreakdown } from "@/lib/game/admin-utils";
+import {
+  computeRoundDurations,
+  sumRoundDurations,
+  formatDurationMmSs,
+  TEAM_MAX_DURATION_SECONDS,
+  RoundBreakdown,
+} from "@/lib/game/admin-utils";
 import { MASTER_ANSWER_KEY } from "@/lib/game/answers.server";
 
 export const dynamic = "force-dynamic";
@@ -125,6 +131,29 @@ export async function GET(req: NextRequest) {
     let progress = team.progress;
     let finished = team.finished_at !== null || progress >= ORDER.length;
 
+    // Round 5 distributed question details (computed early to avoid false timeouts if all 4 already submitted)
+    const round5Objective = currentMember?.round5_question_id ?? "5.1";
+    const round5Submitted = currentMember?.round5_submitted ?? false;
+    const round5SubmittedCount = members.filter((m) => m.round5_submitted).length;
+    const allRound5Submitted = members.length === 4 && round5SubmittedCount === 4;
+
+    // Conclude game immediately when all 4 squad members have finished Round 5
+    if (allRound5Submitted && (!finished || progress < ORDER.length)) {
+      finished = true;
+      const nowIso = new Date().toISOString();
+      await supabase
+        .from("teams")
+        .update({
+          progress: 20,
+          finished_at: team.finished_at ?? nowIso,
+          started_at: team.started_at ?? nowIso,
+        })
+        .eq("id", team.id);
+      team.finished_at = team.finished_at ?? nowIso;
+      team.progress = 20;
+      progress = 20;
+    }
+
     let currentRound = Math.min(5, Math.floor(progress / 4) + 1);
     const roundDuration = team.round_duration_seconds || 600; // 10 mins default (600s)
 
@@ -136,11 +165,48 @@ export async function GET(req: NextRequest) {
       ? new Date(team.current_round_started_at).getTime()
       : null;
 
+    const teamStartedAtMs = team.started_at ? new Date(team.started_at).getTime() : null;
+    const teamElapsedSeconds = teamStartedAtMs
+      ? Math.max(0, Math.floor((Date.now() - teamStartedAtMs) / 1000) - currentPauseDuration)
+      : 0;
+
     let roundRemainingSeconds = effectiveBudget;
     const isOvertime = false;
     const overtimeSeconds = 0;
 
-    if (roundStartedAt) {
+    // 1. Check hard 100-minute overall squad deadline first
+    if (
+      teamStartedAtMs &&
+      teamElapsedSeconds >= TEAM_MAX_DURATION_SECONDS &&
+      gameStatus === "running" &&
+      team.lobby_ready &&
+      !finished &&
+      progress < ORDER.length
+    ) {
+      const nowIso = new Date().toISOString();
+      await supabase.from("attempts").insert({
+        team_id: team.id,
+        question_id: "TEAM_TIMEOUT_RECORD",
+        answer_given: JSON.stringify({
+          reason: "100m_limit",
+          round: currentRound,
+          progress,
+          elapsedSeconds: teamElapsedSeconds,
+        }),
+        is_correct: false,
+      });
+
+      await supabase
+        .from("teams")
+        .update({
+          finished_at: nowIso,
+        })
+        .eq("id", teamId);
+
+      team.finished_at = nowIso;
+      finished = true;
+      roundRemainingSeconds = 0;
+    } else if (roundStartedAt) {
       const rawElapsedSeconds = Math.max(0, Math.floor((Date.now() - roundStartedAt) / 1000));
       // Deduct ongoing pause time so the round timer is frozen during pause
       const effectiveElapsed = Math.max(0, rawElapsedSeconds - currentPauseDuration);
@@ -151,7 +217,7 @@ export async function GET(req: NextRequest) {
         roundRemainingSeconds = 0;
       }
 
-      // Check for round expiration (strict 10-minute cutoff: auto-pass to next operative)
+      // 2. Check for per-round expiration (strict 10-minute cutoff: auto-pass to next operative)
       if (
         effectiveElapsed >= effectiveBudget &&
         gameStatus === "running" &&
@@ -187,7 +253,7 @@ export async function GET(req: NextRequest) {
           currentRound = Math.min(5, Math.floor(progress / 4) + 1);
           roundRemainingSeconds = effectiveBudget;
         } else if (currentRound === 5) {
-          // Round 5 timeout concludes the game
+          // Round 5 timeout ends the team's run as failed/incomplete (progress stays < 20)
           await supabase.from("attempts").insert({
             team_id: team.id,
             question_id: "ROUND_5_RECORD",
@@ -207,6 +273,7 @@ export async function GET(req: NextRequest) {
             })
             .eq("id", teamId);
 
+          team.finished_at = nowIso;
           finished = true;
           roundRemainingSeconds = 0;
         }
@@ -222,35 +289,27 @@ export async function GET(req: NextRequest) {
       isMyTurn = currentMember ? currentMember.assigned_round === currentRound : true;
     }
 
-    // Round 5 distributed question details
-    const round5Objective = currentMember?.round5_question_id ?? "5.1";
-    const round5Submitted = currentMember?.round5_submitted ?? false;
-    const round5SubmittedCount = members.filter((m) => m.round5_submitted).length;
-    const allRound5Submitted = round5SubmittedCount === 4;
-
-    // Conclude game immediately when all 4 squad members have finished Round 5
-    if (allRound5Submitted && !finished) {
-      finished = true;
-      const nowIso = new Date().toISOString();
-      await supabase
-        .from("teams")
-        .update({
-          progress: 20,
-          finished_at: nowIso,
-          started_at: team.started_at ?? nowIso,
-        })
-        .eq("id", team.id);
-      team.finished_at = nowIso;
-      team.progress = 20;
-      progress = 20;
-    }
-
     // Freeze round countdown timer at official finish time once concluded
     if (finished && team.finished_at && roundStartedAt) {
       const finishTime = new Date(team.finished_at).getTime();
       const elapsedSeconds = Math.max(0, Math.floor((finishTime - roundStartedAt) / 1000));
       roundRemainingSeconds = Math.max(0, roundDuration - elapsedSeconds);
     }
+
+    const completed = progress >= ORDER.length || allRound5Submitted;
+    const failed = finished && !completed;
+    const solvedCount = completed
+      ? ORDER.length
+      : Math.min(16, progress) + (currentRound === 5 ? round5SubmittedCount : 0);
+    const teamRemainingSeconds = teamStartedAtMs
+      ? finished && team.finished_at
+        ? Math.max(
+            0,
+            TEAM_MAX_DURATION_SECONDS -
+              Math.max(0, Math.floor((new Date(team.finished_at).getTime() - teamStartedAtMs) / 1000))
+          )
+        : Math.max(0, TEAM_MAX_DURATION_SECONDS - teamElapsedSeconds)
+      : TEAM_MAX_DURATION_SECONDS;
 
     // If game is waiting, sanitize story to prevent leaks
     if (gameStatus === "waiting") {
@@ -323,8 +382,18 @@ export async function GET(req: NextRequest) {
       );
 
       if (team.finished_at) {
-        const totalSecs = sumRoundDurations(roundBreakdown);
-        totalDurationFormatted = formatDurationMmSs(totalSecs);
+        if (completed) {
+          const totalSecs = sumRoundDurations(roundBreakdown);
+          totalDurationFormatted = formatDurationMmSs(totalSecs);
+        } else {
+          const elapsedSecs = Math.max(
+            0,
+            Math.floor(
+              (new Date(team.finished_at).getTime() - new Date(team.started_at).getTime()) / 1000
+            )
+          );
+          totalDurationFormatted = formatDurationMmSs(elapsedSecs);
+        }
       }
     }
 
@@ -379,8 +448,13 @@ export async function GET(req: NextRequest) {
       joinCode: team.join_code,
       progress,
       finished,
+      completed,
+      failed,
+      solvedCount,
       teamStartedAt: team.started_at,
       teamFinishedAt: team.finished_at,
+      teamMaxDurationSeconds: TEAM_MAX_DURATION_SECONDS,
+      teamRemainingSeconds,
       currentQuestion,
       unlockedStory,
       caseFile,

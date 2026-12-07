@@ -58,8 +58,13 @@ export interface ClientGameState {
   };
   toolsEnabled?: boolean;
   finished: boolean;
+  completed?: boolean;
+  failed?: boolean;
+  solvedCount?: number;
   teamStartedAt?: string | null;
   teamFinishedAt?: string | null;
+  teamMaxDurationSeconds?: number;
+  teamRemainingSeconds?: number;
   // Squad Co-op metadata
   joinCode?: string;
   inLobby?: boolean;

@@ -21,8 +21,6 @@ interface SoundContextValue {
   toggleMute: () => void;
   setVolume: (v: number) => void;
   play: (event: SoundEvent) => void;
-  setRoom: (roomId: number) => void;
-  setConnectionStatus: (status: string) => void;
   stopAll: () => void;
 }
 
@@ -32,8 +30,6 @@ const SoundContext = createContext<SoundContextValue>({
   toggleMute: () => {},
   setVolume: () => {},
   play: () => {},
-  setRoom: () => {},
-  setConnectionStatus: () => {},
   stopAll: () => {},
 });
 
@@ -95,14 +91,6 @@ export function SoundProvider({ children }: { children: React.ReactNode }) {
     engineRef.current?.play(event);
   }, []);
 
-  const setRoom = useCallback((roomId: number) => {
-    engineRef.current?.setRoom(roomId);
-  }, []);
-
-  const setConnectionStatus = useCallback((status: string) => {
-    engineRef.current?.setConnectionStatus(status);
-  }, []);
-
   const stopAll = useCallback(() => {
     engineRef.current?.stopAll();
   }, []);
@@ -115,8 +103,6 @@ export function SoundProvider({ children }: { children: React.ReactNode }) {
         toggleMute,
         setVolume,
         play,
-        setRoom,
-        setConnectionStatus,
         stopAll,
       }}
     >

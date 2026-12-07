@@ -8,6 +8,9 @@ import {
   isTeamBruteForcing,
   computeRoundDurations,
   sumRoundDurations,
+  TEAM_MAX_DURATION_SECONDS,
+  isTeamCompleted,
+  isTeamFailed,
   PublicTeamProgress,
 } from "../admin-utils";
 
@@ -186,6 +189,61 @@ describe("Admin & Leaderboard Utilities", () => {
       expect(inProgressTeams[0].name).toBe("Team High Progress Cleaner");
       expect(inProgressTeams[1].name).toBe("Team High Progress");
       expect(inProgressTeams[2].name).toBe("Team Slow Progress");
+    });
+
+    it("separates timed-out/failed teams (finished_at set with progress < 20) from completed podium teams", () => {
+      const teams: PublicTeamProgress[] = [
+        {
+          name: "Winner Squad",
+          progress: 20,
+          attempts: 20,
+          finished_at: "2026-10-31T20:30:00Z",
+          duration_seconds: 1800,
+        },
+        {
+          name: "Timed Out R5 Squad",
+          progress: 16,
+          attempts: 22,
+          finished_at: "2026-10-31T20:50:00Z",
+          duration_seconds: 3000,
+        },
+        {
+          name: "Timed Out 100m Squad",
+          progress: 12,
+          attempts: 18,
+          finished_at: "2026-10-31T21:40:00Z",
+          duration_seconds: 6000,
+        },
+      ];
+
+      const { finishedTeams, failedTeams, inProgressTeams } = rankLeaderboardTeams(teams);
+      expect(finishedTeams).toHaveLength(1);
+      expect(finishedTeams[0].name).toBe("Winner Squad");
+      expect(finishedTeams[0].rank).toBe(1);
+
+      expect(failedTeams).toHaveLength(2);
+      expect(failedTeams[0].name).toBe("Timed Out R5 Squad");
+      expect(failedTeams[0].progress).toBe(16);
+      expect(failedTeams[1].name).toBe("Timed Out 100m Squad");
+      expect(failedTeams[1].formattedTime).toBe("01:40:00");
+
+      expect(inProgressTeams).toHaveLength(0);
+    });
+  });
+
+  describe("100-Minute Cap & Completion vs Failure Helpers", () => {
+    it("sets TEAM_MAX_DURATION_SECONDS to 100 minutes (6000s)", () => {
+      expect(TEAM_MAX_DURATION_SECONDS).toBe(6000);
+      expect(formatDurationMmSs(TEAM_MAX_DURATION_SECONDS)).toBe("01:40:00");
+    });
+
+    it("distinguishes completed (20/20) from failed (finished_at set with progress < 20)", () => {
+      expect(isTeamCompleted(20)).toBe(true);
+      expect(isTeamCompleted(16)).toBe(false);
+
+      expect(isTeamFailed(20, "2026-10-31T20:30:00Z")).toBe(false);
+      expect(isTeamFailed(16, "2026-10-31T20:50:00Z")).toBe(true);
+      expect(isTeamFailed(16, null)).toBe(false);
     });
   });
 

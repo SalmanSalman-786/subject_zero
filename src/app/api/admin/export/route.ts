@@ -86,7 +86,7 @@ export async function GET() {
     const qualifiedTeams = rawTeams.filter((t) => !t.disqualified);
     const disqualifiedTeams = rawTeams.filter((t) => t.disqualified);
 
-    const { finishedTeams, inProgressTeams } = rankLeaderboardTeams(
+    const { finishedTeams, failedTeams, inProgressTeams } = rankLeaderboardTeams(
       qualifiedTeams as PublicTeamProgress[]
     );
 
@@ -150,6 +150,28 @@ export async function GET() {
           escapeCsvCell(""),
           escapeCsvCell(p.attempts),
           escapeCsvCell(""),
+          escapeCsvCell(false),
+        ].join(",")
+      );
+    }
+
+    // Failed / Timed-out teams
+    for (const fl of failedTeams) {
+      const teamObj = teamsRes.data.find((t) => t.name === fl.name);
+      const mList = teamObj ? membersByTeam.get(teamObj.id) || [] : [];
+      lines.push(
+        [
+          escapeCsvCell("FAILED"),
+          escapeCsvCell(fl.name),
+          escapeCsvCell(teamObj?.join_code || ""),
+          escapeCsvCell(formatMember(mList[0])),
+          escapeCsvCell(formatMember(mList[1])),
+          escapeCsvCell(formatMember(mList[2])),
+          escapeCsvCell(formatMember(mList[3])),
+          escapeCsvCell(`FAILED (${fl.progress}/20)`),
+          escapeCsvCell(fl.duration_seconds),
+          escapeCsvCell(fl.attempts),
+          escapeCsvCell(fl.finished_at),
           escapeCsvCell(false),
         ].join(",")
       );

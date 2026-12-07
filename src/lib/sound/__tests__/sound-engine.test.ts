@@ -1,11 +1,7 @@
 import { describe, it, expect } from "vitest";
-import {
-  clampVolume,
-  getAmbientConfigForRoom,
-  getDegradationParams,
-} from "../engine";
+import { clampVolume, SoundEngine, VOLUME_HARD_CAP } from "../engine";
 
-describe("Web Audio Engine Pure Helpers", () => {
+describe("Web Audio SFX Engine", () => {
   describe("clampVolume", () => {
     it("clamps values below 0 to 0", () => {
       expect(clampVolume(-0.5)).toBe(0);
@@ -29,87 +25,30 @@ describe("Web Audio Engine Pure Helpers", () => {
     });
   });
 
-  describe("getAmbientConfigForRoom", () => {
-    it("configures Room 1 (Monitoring Station) with 60Hz hum", () => {
-      const config = getAmbientConfigForRoom(1);
-      expect(config.name).toBe("monitoring_station");
-      expect(config.baseFreq).toBe(60);
-      expect(config.oscType).toBe("sine");
+  describe("SoundEngine state", () => {
+    it("defaults to muted with 0.5 volume and hard cap at 0.30", () => {
+      const engine = new SoundEngine();
+      expect(engine.getMuted()).toBe(true);
+      expect(engine.getVolume()).toBe(0.5);
+      expect(VOLUME_HARD_CAP).toBe(0.3);
     });
 
-    it("configures Room 2 (Network Operations) with layered server whir", () => {
-      const config = getAmbientConfigForRoom(2);
-      expect(config.name).toBe("network_room");
-      expect(config.baseFreq).toBe(110);
-      expect(config.oscType).toBe("sawtooth");
-    });
+    it("clamps volume updates and toggles mute cleanly in non-DOM environments", () => {
+      const engine = new SoundEngine();
+      engine.setVolume(2.5);
+      expect(engine.getVolume()).toBe(1);
 
-    it("configures Room 3 (AI Core) with deep sub hum and slow pulse", () => {
-      const config = getAmbientConfigForRoom(3);
-      expect(config.name).toBe("ai_core");
-      expect(config.baseFreq).toBe(48);
-      expect(config.oscType).toBe("triangle");
-      expect(config.lfoRate).toBeLessThan(0.1);
-    });
+      engine.setVolume(-1);
+      expect(engine.getVolume()).toBe(0);
 
-    it("configures Room 4 (Archive) with near-silence low frequency", () => {
-      const config = getAmbientConfigForRoom(4);
-      expect(config.name).toBe("archive");
-      expect(config.baseFreq).toBe(35);
-      expect(config.filterFreq).toBeLessThan(200);
-    });
+      engine.setMuted(false);
+      expect(engine.getMuted()).toBe(false);
 
-    it("configures Room 5 (Containment Chamber) with low sub drone", () => {
-      const config = getAmbientConfigForRoom(5);
-      expect(config.name).toBe("containment_chamber");
-      expect(config.baseFreq).toBe(40);
-    });
-
-    it("falls back to facility baseline for unknown rooms", () => {
-      const config = getAmbientConfigForRoom(0);
-      expect(config.name).toBe("facility_baseline");
-      expect(config.baseFreq).toBe(55);
-    });
-  });
-
-  describe("getDegradationParams", () => {
-    it("returns baseline parameters for UNSTABLE", () => {
-      const p = getDegradationParams("UNSTABLE");
-      expect(p.level).toBe(0);
-      expect(p.filterScale).toBe(1.0);
-      expect(p.dropoutChance).toBe(0);
-    });
-
-    it("returns elevated noise and filtered sound for DEGRADED", () => {
-      const p = getDegradationParams("DEGRADED");
-      expect(p.level).toBe(1);
-      expect(p.filterScale).toBeLessThan(1.0);
-      expect(p.noiseGain).toBeGreaterThan(0.005);
-    });
-
-    it("returns higher degradation for MEMORY FAILURE", () => {
-      const p = getDegradationParams("MEMORY FAILURE");
-      expect(p.level).toBe(2);
-      expect(p.dropoutChance).toBe(0.10);
-    });
-
-    it("returns heavy degradation for CRITICAL", () => {
-      const p = getDegradationParams("CRITICAL");
-      expect(p.level).toBe(3);
-      expect(p.filterScale).toBeLessThan(0.7);
-    });
-
-    it("returns maximum degradation for CONNECTION CRITICAL", () => {
-      const p = getDegradationParams("CONNECTION CRITICAL");
-      expect(p.level).toBe(4);
-      expect(p.filterScale).toBeLessThan(0.5);
-      expect(p.noiseGain).toBeGreaterThan(0.04);
-      expect(p.dropoutChance).toBe(0.28);
-    });
-
-    it("handles case insensitivity and whitespace", () => {
-      const p = getDegradationParams("  connection critical  ");
-      expect(p.level).toBe(4);
+      // Should no-op safely without AudioContext
+      expect(() => engine.play("correct")).not.toThrow();
+      expect(() => engine.pause()).not.toThrow();
+      expect(() => engine.resume()).not.toThrow();
+      expect(() => engine.stopAll()).not.toThrow();
     });
   });
 });

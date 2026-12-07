@@ -10,7 +10,7 @@ import {
   getSeenStoryIds,
   markStoryIdSeen,
 } from "@/lib/game/client-utils";
-import { sumRoundDurations } from "@/lib/game/admin-utils";
+import { sumRoundDurations, TEAM_MAX_DURATION_SECONDS } from "@/lib/game/admin-utils";
 import {
   GameHeader,
   QuestionView,
@@ -44,6 +44,11 @@ function getPendingOverlay(
 ): StoryOverlayData | null {
   if (!gameState || !gameState.unlockedStory) return null;
   if (gameState.gameStatus !== "running" && !gameState.finished) return null;
+
+  const isFailed = Boolean(
+    gameState.failed || (gameState.finished && !gameState.completed && gameState.progress < 20 && !gameState.allRound5Submitted)
+  );
+  if (isFailed) return null;
 
   const seenInStorage = getSeenStoryIds(gameState.teamId);
   const isSeen = (id: string) => dismissedIds.has(id) || seenInStorage.has(id);
@@ -95,8 +100,14 @@ function getPendingOverlay(
     }
   }
 
-  // d. Final cinematic
-  if (gameState.finished && !isSeen("final_cinematic") && gameState.unlockedStory.finalCinematic) {
+  // d. Final cinematic (only on true 20/20 completion)
+  if (
+    gameState.finished &&
+    !isFailed &&
+    (gameState.completed || gameState.progress >= 20 || gameState.allRound5Submitted) &&
+    !isSeen("final_cinematic") &&
+    gameState.unlockedStory.finalCinematic
+  ) {
     return {
       id: "final_cinematic",
       type: "final_cinematic",
@@ -111,7 +122,7 @@ function getPendingOverlay(
 
 export function PlayClient() {
   const router = useRouter();
-  const { play, setRoom, setConnectionStatus, stopAll } = useSound();
+  const { play, stopAll } = useSound();
 
   const [gameState, setGameState] = useState<ClientGameState | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -306,43 +317,35 @@ export function PlayClient() {
     return () => clearInterval(interval);
   }, [isGameRunning, hasLiveRound, isRoundStarted, isSquadFinished, fetchState]);
 
-  // 3c. Live Universal Stopwatch ticker (ticks UP 00:00:00 -> ∞, freezes when squad finishes)
+  // 3c. Live Universal Stopwatch ticker (ticks UP 00:00:00 -> 100:00 max, freezes when squad finishes/fails)
   useEffect(() => {
     if (!isGameRunning || !gameState?.teamStartedAt || isSquadFinished) return;
 
+    const maxSec = gameState?.teamMaxDurationSeconds ?? TEAM_MAX_DURATION_SECONDS;
     const interval = setInterval(() => {
-      setLiveUniversalSeconds((prev) => (prev === null ? 0 : prev + 1));
+      setLiveUniversalSeconds((prev) => {
+        const next = prev === null ? 0 : prev + 1;
+        if (next === maxSec) {
+          void fetchState();
+        }
+        return next;
+      });
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isGameRunning, gameState?.teamStartedAt, isSquadFinished]);
+  }, [isGameRunning, gameState?.teamStartedAt, gameState?.teamMaxDurationSeconds, isSquadFinished, fetchState]);
 
-  // 4. Ambient sound playback & connection degradation sync
+  // 4. Stop active audio context when paused, finished, or unmounting
   useEffect(() => {
     if (!gameState) return;
-
-    // Check if game is actively running, not finished, and not in lobby
     const isActivelyPlaying =
       gameState.gameStatus === "running" &&
       !gameState.finished &&
       !gameState.inLobby;
-
-    // Sounds play ONLY for the active player of each round (Rounds 1..4), and for ALL in Round 5!
-    const currentRound = Math.min(5, Math.floor(gameState.progress / 4) + 1);
-    const shouldPlaySound =
-      isActivelyPlaying && (currentRound === 5 || Boolean(gameState.isMyTurn));
-
-    if (shouldPlaySound) {
-      setRoom(currentRound);
-      const currentRoom =
-        gameState.unlockedStory?.rooms.find((r) => r.id === currentRound) ??
-        gameState.unlockedStory?.rooms[0];
-      const status = currentRoom?.connectionStatus ?? "UNSTABLE";
-      setConnectionStatus(status);
-    } else {
+    if (!isActivelyPlaying) {
       stopAll();
     }
-  }, [gameState, setRoom, setConnectionStatus, stopAll]);
+  }, [gameState, stopAll]);
 
   // Cleanup: ensure all sounds stop when unmounting or navigating away
   useEffect(() => {
@@ -728,6 +731,102 @@ export function PlayClient() {
               >
                 DISCONNECT TERMINAL
               </button>
+            </div>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const isSquadCompleted = Boolean(
+    gameState.completed ||
+      gameState.allRound5Submitted ||
+      gameState.progress >= 20 ||
+      (gameState.round5SubmittedCount ?? 0) >= 4
+  );
+  const isSquadFailed = Boolean(
+    gameState.failed || (gameState.finished && !isSquadCompleted)
+  );
+  const displaySolvedCount =
+    gameState.solvedCount ??
+    (isSquadCompleted
+      ? 20
+      : Math.min(16, gameState.progress) +
+        (roomNumber === 5 ? gameState.round5SubmittedCount ?? 0 : 0));
+
+  // State e-fail: Squad timed out (100-minute team cap or Round 5 timeout without completing 20/20)
+  if (isSquadFailed) {
+    return (
+      <main className="min-h-[100dvh] flex flex-col bg-background text-text font-mono select-none">
+        <GameHeader
+          teamName={gameState.teamName}
+          joinCode={gameState.joinCode}
+          memberName={gameState.currentMember?.name}
+          universalSeconds={liveUniversalSeconds}
+          inGameClock={activeClock}
+          isSquadFinished={true}
+          statusBadge="INVESTIGATION FAILED"
+          onLeave={handleLeave}
+        />
+        <div className="flex-1 flex flex-col items-center justify-center p-6">
+          <div className="w-full max-w-xl border border-emergency-red/60 bg-panel/85 p-8 shadow-2xl text-center space-y-6">
+            <div className="text-xs text-emergency-red font-bold tracking-widest uppercase flex items-center justify-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emergency-red" />
+              <span>CONTAINMENT FAILED // TIME EXPIRED</span>
+            </div>
+            <h1 className="text-base sm:text-lg font-bold tracking-widest text-text uppercase">
+              SUBJECT ZERO PROTOCOL FAILED.
+            </h1>
+            <div className="space-y-2 py-4 border-y border-panel/60 text-xs text-text/80">
+              <div>
+                OPERATING UNIT: <span className="text-cold-blue font-bold">{gameState.teamName}</span>
+              </div>
+              <div>
+                TOTAL QUESTIONS SOLVED:{" "}
+                <span className="text-emergency-red font-bold font-mono">
+                  {displaySolvedCount} / 20
+                </span>
+              </div>
+              {gameState.totalDurationFormatted && (
+                <div>
+                  TOTAL TIME ELAPSED:{" "}
+                  <span className="text-text font-bold font-mono">
+                    {gameState.totalDurationFormatted}
+                  </span>
+                </div>
+              )}
+              <div>
+                STATUS: <span className="text-emergency-red font-bold">TIME LIMIT EXCEEDED</span>
+              </div>
+            </div>
+            <p className="text-xs text-text/70 leading-relaxed">
+              Your squad could not resolve all 20 containment directives before the allotted time limit expired.
+              Your attempt has been logged in the facility archive.
+            </p>
+
+            {gameState.members && gameState.members.length > 0 && (
+              <div className="text-left text-xs bg-background/60 border border-panel/60 p-3.5 space-y-1">
+                <span className="text-[10px] text-text/40 uppercase tracking-widest block mb-1.5 font-bold">
+                  OPERATIONAL SQUAD UNITS:
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                  {gameState.members.map((m) => (
+                    <div key={m.id} className="truncate flex items-center gap-1.5">
+                      <span className="text-cold-blue font-bold">ROUND {m.assigned_round}:</span>
+                      <span className="text-text/90 font-medium">{m.name}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
+              <Link
+                href="/leaderboard"
+                className="px-6 py-2.5 border border-emergency-red/70 text-emergency-red hover:bg-emergency-red hover:text-background text-xs font-bold uppercase tracking-widest transition-colors shadow-lg"
+              >
+                VIEW LEADERBOARD STANDINGS
+              </Link>
             </div>
           </div>
         </div>

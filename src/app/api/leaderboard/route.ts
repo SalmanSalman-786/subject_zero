@@ -8,6 +8,7 @@ import {
   formatDurationMmSs,
   computeRoundDurations,
   sumRoundDurations,
+  isTeamFailed,
   LeaderboardResponse,
   PublicTeamProgress,
   MyTeamResult,
@@ -106,7 +107,14 @@ export async function GET(req: NextRequest) {
           myAtts || []
         );
 
-        const durationSec = sumRoundDurations(roundBreakdown);
+        const isFailed = isTeamFailed(myTeamRecord.progress, myTeamRecord.finished_at);
+        const elapsedSec = Math.max(
+          0,
+          Math.floor(
+            (new Date(myTeamRecord.finished_at).getTime() - new Date(myTeamRecord.started_at).getTime()) / 1000
+          )
+        );
+        const durationSec = isFailed ? elapsedSec : sumRoundDurations(roundBreakdown);
 
         myTeamResult = {
           rank: 0,
@@ -115,6 +123,8 @@ export async function GET(req: NextRequest) {
           formattedTime: formatDurationMmSs(durationSec),
           attempts: myTeamRecord.attempts,
           finished: true,
+          failed: isFailed,
+          progress: myTeamRecord.progress,
           roundBreakdown,
         };
       }
@@ -166,13 +176,23 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Calculate duration strictly as sum of each round's duration
+    // Calculate duration strictly as sum of each round's duration for completed teams,
+    // or total elapsed time for failed/timed-out teams
     const publicTeams: PublicTeamProgress[] = (teamsData || []).map((t) => {
       let duration_seconds: number | null = null;
       if (t.started_at && t.finished_at) {
-        const teamAtts = attemptsByTeam.get(t.id) || [];
-        const breakdowns = computeRoundDurations(t.started_at, t.finished_at, teamAtts);
-        duration_seconds = sumRoundDurations(breakdowns);
+        if (t.progress >= 20) {
+          const teamAtts = attemptsByTeam.get(t.id) || [];
+          const breakdowns = computeRoundDurations(t.started_at, t.finished_at, teamAtts);
+          duration_seconds = sumRoundDurations(breakdowns);
+        } else {
+          duration_seconds = Math.max(
+            0,
+            Math.floor(
+              (new Date(t.finished_at).getTime() - new Date(t.started_at).getTime()) / 1000
+            )
+          );
+        }
       }
       return {
         name: t.name,
@@ -183,13 +203,16 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    const { finishedTeams, inProgressTeams } = rankLeaderboardTeams(publicTeams);
+    const { finishedTeams, failedTeams, inProgressTeams } = rankLeaderboardTeams(publicTeams);
 
     // Determine if requesting team has an individual result
     let myTeamResult: MyTeamResult | null = null;
     if (myTeamRecord && isTeamFinished) {
-      const myRankEntry = finishedTeams.find((t) => t.name === myTeamRecord.name);
-      const myRank = myRankEntry ? myRankEntry.rank : 1;
+      const isFailed = isTeamFailed(myTeamRecord.progress, myTeamRecord.finished_at);
+      const myRankEntry = !isFailed
+        ? finishedTeams.find((t) => t.name === myTeamRecord.name)
+        : undefined;
+      const myRank = myRankEntry ? myRankEntry.rank : isFailed ? 0 : 1;
 
       let roundBreakdown: RoundBreakdown[] = [];
       if (myTeamRecord.started_at) {
@@ -210,7 +233,17 @@ export async function GET(req: NextRequest) {
         );
       }
 
-      const durationSeconds = sumRoundDurations(roundBreakdown);
+      const durationSeconds =
+        isFailed && myTeamRecord.started_at && myTeamRecord.finished_at
+          ? Math.max(
+              0,
+              Math.floor(
+                (new Date(myTeamRecord.finished_at).getTime() -
+                  new Date(myTeamRecord.started_at).getTime()) /
+                  1000
+              )
+            )
+          : sumRoundDurations(roundBreakdown);
 
       myTeamResult = {
         rank: myRank,
@@ -219,6 +252,8 @@ export async function GET(req: NextRequest) {
         formattedTime: formatDurationMmSs(durationSeconds),
         attempts: myTeamRecord.attempts,
         finished: true,
+        failed: isFailed,
+        progress: myTeamRecord.progress,
         roundBreakdown,
       };
     }
@@ -230,6 +265,7 @@ export async function GET(req: NextRequest) {
       hidden: false,
       gameStatus,
       finishedTeams,
+      failedTeams,
       inProgressTeams: isGloballyPublic ? inProgressTeams : [],
       myTeamResult,
     };

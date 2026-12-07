@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { useSound } from "./SoundProvider";
 import { formatDurationMmSs } from "@/lib/game/admin-utils";
 
 interface GameHeaderProps {
@@ -46,10 +45,8 @@ export function GameHeader({
   roundEffectiveBudgetSeconds = 600,
   roundIncomingDebtSeconds = 0,
 }: GameHeaderProps) {
-  const { isMuted, volume, toggleMute, setVolume } = useSound();
   const [showConfirm, setShowConfirm] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
-  const [showVolumeSlider, setShowVolumeSlider] = useState(false);
 
   // Fullscreen support state
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -151,29 +148,52 @@ export function GameHeader({
                 className={`flex items-center gap-1.5 px-2.5 py-1 border rounded-xs shadow-xs transition-colors ${
                   isSquadFinished
                     ? "bg-emerald-950/40 border-emerald-500/60 text-emerald-300"
+                    : universalSeconds >= 5400
+                    ? "bg-red-950/60 border-red-500 text-red-300 animate-pulse"
                     : "bg-amber-950/40 border-amber-500/50"
                 }`}
-                title={isSquadFinished ? "Official Final Squad Time (Concluded)" : "Official Competition Total Time"}
+                title={
+                  isSquadFinished
+                    ? "Official Final Squad Time (Concluded)"
+                    : "Official Competition Total Time (100:00 Max Squad Limit)"
+                }
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
-                    isSquadFinished ? "bg-emerald-400" : "bg-amber-400 animate-pulse"
+                    isSquadFinished
+                      ? "bg-emerald-400"
+                      : universalSeconds >= 5400
+                      ? "bg-red-500 animate-ping"
+                      : "bg-amber-400 animate-pulse"
                   }`}
                 />
                 <span
                   className={`text-[10px] font-bold hidden sm:inline ${
-                    isSquadFinished ? "text-emerald-400" : "text-amber-400/90"
+                    isSquadFinished
+                      ? "text-emerald-400"
+                      : universalSeconds >= 5400
+                      ? "text-red-400"
+                      : "text-amber-400/90"
                   }`}
                 >
                   {isSquadFinished ? "FINAL TIME:" : "TOTAL:"}
                 </span>
                 <span
                   className={`font-bold tabular-nums tracking-widest text-[11px] sm:text-xs ${
-                    isSquadFinished ? "text-emerald-300" : "text-amber-300"
+                    isSquadFinished
+                      ? "text-emerald-300"
+                      : universalSeconds >= 5400
+                      ? "text-red-300"
+                      : "text-amber-300"
                   }`}
                 >
                   {formatDurationMmSs(universalSeconds)}
                 </span>
+                {!isSquadFinished && (
+                  <span className="text-[9px] text-[var(--text-muted)]/70 hidden lg:inline">
+                    / 100m
+                  </span>
+                )}
               </div>
             )}
 
@@ -244,7 +264,7 @@ export function GameHeader({
             )}
           </div>
 
-          {/* Right: Leaderboard, Audio control, Fullscreen, and Leave terminal */}
+          {/* Right: Leaderboard, Fullscreen, and Leave terminal */}
           <div className="flex items-center gap-1.5 sm:gap-2">
             {/* Leaderboard link */}
             <a
@@ -256,31 +276,6 @@ export function GameHeader({
             >
               [LEADERBOARD]
             </a>
-
-            {/* Audio Controls */}
-            <div className="flex items-center">
-              <button
-                type="button"
-                onClick={toggleMute}
-                className="min-h-[44px] min-w-[44px] px-2.5 py-1 text-[var(--text-muted)] hover:text-[var(--text)] border border-transparent hover:border-[var(--panel-border)] rounded-xs focus-visible:outline-2 focus-visible:outline-[var(--accent)] transition-colors flex items-center justify-center gap-1 text-[11px]"
-                title={isMuted ? "Unmute terminal ambience" : "Mute terminal ambience"}
-                aria-label={isMuted ? "Unmute terminal ambience" : "Mute terminal ambience"}
-              >
-                <span>{isMuted ? "🔇" : "🔊"}</span>
-                <span className="hidden md:inline">{isMuted ? "[MUTED]" : "[AUDIO ON]"}</span>
-              </button>
-
-              {/* Volume toggle button */}
-              <button
-                type="button"
-                onClick={() => setShowVolumeSlider(!showVolumeSlider)}
-                className="min-h-[44px] px-1 text-[var(--text-muted)]/60 hover:text-[var(--text)] text-[10px]"
-                title="Volume control"
-                aria-label="Adjust volume"
-              >
-                ⚙
-              </button>
-            </div>
 
             {/* Fullscreen Toggle (Hidden if unsupported) */}
             {fullscreenSupported && (
@@ -343,28 +338,6 @@ export function GameHeader({
               >
                 🏆
               </a>
-
-              {/* Audio Mute toggle */}
-              <button
-                type="button"
-                onClick={toggleMute}
-                className="p-1 min-h-[34px] min-w-[34px] border border-[var(--panel-border)]/50 hover:border-[var(--accent)] bg-[var(--bg)]/70 text-xs flex items-center justify-center rounded-xs transition-colors"
-                title={isMuted ? "Unmute" : "Mute"}
-                aria-label={isMuted ? "Unmute" : "Mute"}
-              >
-                {isMuted ? "🔇" : "🔊"}
-              </button>
-
-              {/* Volume toggle */}
-              <button
-                type="button"
-                onClick={() => setShowVolumeSlider(!showVolumeSlider)}
-                className="p-1 min-h-[34px] min-w-[28px] border border-[var(--panel-border)]/50 text-[var(--text-muted)] hover:text-[var(--text)] bg-[var(--bg)]/70 text-xs flex items-center justify-center rounded-xs"
-                title="Volume slider"
-                aria-label="Volume slider"
-              >
-                ⚙
-              </button>
 
               {/* Fullscreen (if supported) */}
               {fullscreenSupported && (
@@ -460,9 +433,11 @@ export function GameHeader({
                   className={`flex items-center gap-1 px-1.5 py-0.5 border rounded-xs text-[10px] font-bold ${
                     isSquadFinished
                       ? "bg-emerald-950/40 border-emerald-500/60 text-emerald-300"
+                      : universalSeconds >= 5400
+                      ? "bg-red-950/60 border-red-500 text-red-300 animate-pulse"
                       : "bg-amber-950/40 border-amber-500/50 text-amber-300"
                   }`}
-                  title="Total Time"
+                  title="Total Time (100m Max Limit)"
                 >
                   <span className="text-[9px] text-[var(--text-muted)]">TOT:</span>
                   <span className="tabular-nums">{formatDurationMmSs(universalSeconds)}</span>
@@ -471,30 +446,6 @@ export function GameHeader({
             </div>
           </div>
         </div>
-
-        {/* Volume Slider Dialog (Anchored directly below controls) */}
-        {showVolumeSlider && (
-          <div
-            role="dialog"
-            aria-label="Volume adjustment"
-            className="absolute right-3 top-12 z-50 p-3 bg-[var(--panel)] border border-[var(--panel-border)] shadow-2xl flex flex-col gap-2 min-w-[160px]"
-          >
-            <div className="flex justify-between text-[10px] text-[var(--text-muted)]">
-              <span>VOLUME</span>
-              <span>{Math.round(volume * 100)}%</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
-              value={volume}
-              onChange={(e) => setVolume(parseFloat(e.target.value))}
-              className="w-full accent-[var(--accent)] cursor-pointer h-2 bg-[var(--bg)] rounded-none"
-              aria-label="Master volume slider"
-            />
-          </div>
-        )}
       </header>
 
       {/* Confirmation Dialog */}

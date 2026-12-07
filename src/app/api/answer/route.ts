@@ -5,6 +5,7 @@ import { checkAnswer, ORDER } from "@/lib/game/engine.server";
 import { GAME_CONTENT } from "@/lib/game/content.server";
 import { readFullTeamSession, UnauthorizedError } from "@/lib/session.server";
 import { checkRateLimit, getClientIp, RATE_LIMIT_CONFIG } from "@/lib/rate-limits";
+import { TEAM_MAX_DURATION_SECONDS } from "@/lib/game/admin-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -132,15 +133,41 @@ export async function POST(req: NextRequest) {
 
     const teamData = teamRes.data;
 
-    // Hard-lock: If squad has already finished, reject any attempt to submit answers
+    // Hard-lock: If squad has already finished or failed, reject any attempt to submit answers
     if (teamData?.finished_at || (teamData?.progress ?? 0) >= 20) {
       return NextResponse.json(
         {
-          error: "INVESTIGATION CONCLUDED: All 20 directives are finalized. No further submissions are accepted.",
+          error:
+            (teamData?.progress ?? 0) >= 20
+              ? "INVESTIGATION CONCLUDED: All 20 directives are finalized. No further submissions are accepted."
+              : "INVESTIGATION FAILED: Time limit expired. No further submissions are accepted.",
           finished: true,
+          failed: (teamData?.progress ?? 0) < 20,
         },
         { status: 403 }
       );
+    }
+
+    // Hard 100-minute overall squad deadline check
+    if (teamData?.started_at) {
+      const teamElapsedSec = Math.max(
+        0,
+        Math.floor((Date.now() - new Date(teamData.started_at).getTime()) / 1000)
+      );
+      if (teamElapsedSec >= TEAM_MAX_DURATION_SECONDS) {
+        await supabase
+          .from("teams")
+          .update({ finished_at: new Date().toISOString() })
+          .eq("id", teamId);
+        return NextResponse.json(
+          {
+            error: "INVESTIGATION FAILED: 100-minute squad time limit exceeded.",
+            finished: true,
+            failed: true,
+          },
+          { status: 403 }
+        );
+      }
     }
 
     const members = membersRes.data ?? [];

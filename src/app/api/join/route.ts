@@ -66,7 +66,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const isFinished = team.finished_at !== null || (team.progress ?? 0) >= 20;
+    const isCompleted = (team.progress ?? 0) >= 20;
+    const isFinished = team.finished_at !== null || isCompleted;
 
     // Check registered squad members for this team
     const { data: members } = await supabase
@@ -99,15 +100,17 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // If the squad has already finished the game, establish session and redirect straight to leaderboard
+      // If the squad has already concluded, establish session and redirect to leaderboard (if completed) or play (if failed)
       if (isFinished) {
         await createTeamSession(team.id, matchedMember.id, matchedMember.member_index);
         return NextResponse.json({
           success: true,
           teamName: team.name,
           alreadyFinished: true,
-          redirect: "/leaderboard",
-          message: "SQUAD PROTOCOL CONCLUDED: Your squad record is already finalized. Redirecting to official leaderboard standings...",
+          redirect: isCompleted ? "/leaderboard" : "/play",
+          message: isCompleted
+            ? "SQUAD PROTOCOL CONCLUDED: Your squad record is already finalized. Redirecting to official leaderboard standings..."
+            : "SQUAD TIME EXPIRED: Redirecting to final investigation status...",
         });
       }
 
@@ -140,7 +143,7 @@ export async function POST(req: NextRequest) {
         success: true,
         teamName: team.name,
         alreadyFinished: true,
-        redirect: "/leaderboard",
+        redirect: isCompleted ? "/leaderboard" : "/play",
       });
     }
     return NextResponse.json({ success: true, teamName: team.name }, { status: 200 });

@@ -22,10 +22,10 @@ export const INVESTIGATION_PROTOCOLS: BriefingProtocol[] = [
   {
     id: "timer",
     number: "02",
-    title: "10-MINUTE TIMER PER ROUND (AUTO-ADVANCE)",
+    title: "10-MINUTE ROUND TIMER & 100-MINUTE SQUAD LIMIT",
     tag: "TIMER",
     description:
-      "Each investigative sector has a strict 10-minute limit. If time expires, the security terminal locks down and auto-advances the squad to the next sector.",
+      "Each round has a strict 10-minute limit and auto-advances on timeout. Your squad also has a hard 100-minute total limit to solve all 20 directives—otherwise containment fails.",
   },
   {
     id: "coop",

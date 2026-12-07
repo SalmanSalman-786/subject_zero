@@ -3,7 +3,12 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { LeaderboardResponse, RankedFinishedTeam, RankedInProgressTeam } from "@/lib/game/admin-utils";
+import {
+  LeaderboardResponse,
+  RankedFailedTeam,
+  RankedFinishedTeam,
+  RankedInProgressTeam,
+} from "@/lib/game/admin-utils";
 
 export function LeaderboardClient() {
   const searchParams = useSearchParams();
@@ -166,10 +171,17 @@ export function LeaderboardClient() {
           {!isDisplayMode && (
             <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
               {data.myTeamResult?.finished ? (
-                <span className="text-emerald-400 font-bold border border-emerald-500/40 bg-emerald-950/30 px-3 py-1.5 text-xs uppercase tracking-wider flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  ✓ PROTOCOL CONCLUDED · FINAL RECORD SEALED
-                </span>
+                data.myTeamResult.failed ? (
+                  <span className="text-rose-400 font-bold border border-rose-500/40 bg-rose-950/30 px-3 py-1.5 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                    ✕ PROTOCOL FAILED · TIME EXPIRED
+                  </span>
+                ) : (
+                  <span className="text-emerald-400 font-bold border border-emerald-500/40 bg-emerald-950/30 px-3 py-1.5 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    ✓ PROTOCOL CONCLUDED · FINAL RECORD SEALED
+                  </span>
+                )
               ) : (
                 <>
                   <Link
@@ -194,6 +206,7 @@ export function LeaderboardClient() {
   }
 
   const finishedTeams: RankedFinishedTeam[] = data?.finishedTeams || [];
+  const failedTeams: RankedFailedTeam[] = data?.failedTeams || [];
   const inProgressTeams: RankedInProgressTeam[] = data?.inProgressTeams || [];
 
   return (
@@ -222,10 +235,17 @@ export function LeaderboardClient() {
             <div className="flex items-center gap-3 text-xs text-text/60">
               {lastUpdated && <span>UPDATED: {lastUpdated}</span>}
               {data?.myTeamResult?.finished ? (
-                <span className="text-emerald-400 font-bold border border-emerald-500/40 bg-emerald-950/30 px-3 py-1 text-[11px] uppercase tracking-wider flex items-center gap-1.5 shadow-sm">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  ✓ PROTOCOL CONCLUDED · FINAL RECORD SEALED
-                </span>
+                data.myTeamResult.failed ? (
+                  <span className="text-rose-400 font-bold border border-rose-500/40 bg-rose-950/30 px-3 py-1 text-[11px] uppercase tracking-wider flex items-center gap-1.5 shadow-sm">
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                    ✕ PROTOCOL FAILED · TIME EXPIRED
+                  </span>
+                ) : (
+                  <span className="text-emerald-400 font-bold border border-emerald-500/40 bg-emerald-950/30 px-3 py-1 text-[11px] uppercase tracking-wider flex items-center gap-1.5 shadow-sm">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    ✓ PROTOCOL CONCLUDED · FINAL RECORD SEALED
+                  </span>
+                )
               ) : (
                 <>
                   <Link
@@ -252,21 +272,45 @@ export function LeaderboardClient() {
         )}
       </header>
 
-      {/* Finished Team Personal Result Card */}
+      {/* Finished / Failed Team Personal Result Card */}
       {data?.myTeamResult && (
-        <section className="mb-8 border border-cold-blue/60 bg-panel/90 p-5 shadow-2xl font-mono text-xs">
-          <div className="flex flex-wrap items-center justify-between pb-3 border-b border-cold-blue/30 gap-2">
+        <section
+          className={`mb-8 border bg-panel/90 p-5 shadow-2xl font-mono text-xs ${
+            data.myTeamResult.failed ? "border-rose-500/60" : "border-cold-blue/60"
+          }`}
+        >
+          <div
+            className={`flex flex-wrap items-center justify-between pb-3 border-b gap-2 ${
+              data.myTeamResult.failed ? "border-rose-500/30" : "border-cold-blue/30"
+            }`}
+          >
             <div className="flex items-center gap-2">
-              <span className="text-cold-blue font-bold tracking-widest uppercase">
-                ★ YOUR SQUAD FINAL RECORD
+              <span
+                className={`font-bold tracking-widest uppercase ${
+                  data.myTeamResult.failed ? "text-rose-400" : "text-cold-blue"
+                }`}
+              >
+                {data.myTeamResult.failed ? "✕ YOUR SQUAD RECORD" : "★ YOUR SQUAD FINAL RECORD"}
               </span>
-              <span className="px-2 py-0.5 bg-cold-blue text-background font-bold text-[11px] uppercase tracking-wider">
-                RANK #{data.myTeamResult.rank}
-              </span>
+              {data.myTeamResult.failed ? (
+                <span className="px-2 py-0.5 bg-rose-950 text-rose-300 border border-rose-500/50 font-bold text-[11px] uppercase tracking-wider">
+                  TIMED OUT
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 bg-cold-blue text-background font-bold text-[11px] uppercase tracking-wider">
+                  RANK #{data.myTeamResult.rank}
+                </span>
+              )}
             </div>
-            <span className="text-[11px] text-success font-bold tracking-widest">
-              PROTOCOL CONCLUDED (20/20) ✓
-            </span>
+            {data.myTeamResult.failed ? (
+              <span className="text-[11px] text-rose-400 font-bold tracking-widest">
+                FAILED ({data.myTeamResult.progress ?? 0}/20) ✕
+              </span>
+            ) : (
+              <span className="text-[11px] text-success font-bold tracking-widest">
+                PROTOCOL CONCLUDED (20/20) ✓
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 text-xs">
@@ -277,15 +321,25 @@ export function LeaderboardClient() {
               </span>
             </div>
             <div>
-              <span className="text-text/40 block text-[10px] uppercase">FINAL COMPLETION TIME</span>
+              <span className="text-text/40 block text-[10px] uppercase">
+                {data.myTeamResult.failed ? "TOTAL TIME ELAPSED" : "FINAL COMPLETION TIME"}
+              </span>
               <span className="font-bold text-primary text-sm block">
                 {data.myTeamResult.formattedTime}
               </span>
             </div>
             <div>
-              <span className="text-text/40 block text-[10px] uppercase">PODIUM STATUS</span>
-              <span className="font-bold text-text text-sm block">
-                {data.myTeamResult.rank === 1
+              <span className="text-text/40 block text-[10px] uppercase">
+                {data.myTeamResult.failed ? "CONTAINMENT OUTCOME" : "PODIUM STATUS"}
+              </span>
+              <span
+                className={`font-bold text-sm block ${
+                  data.myTeamResult.failed ? "text-rose-400" : "text-text"
+                }`}
+              >
+                {data.myTeamResult.failed
+                  ? "FAILED (TIME EXPIRED)"
+                  : data.myTeamResult.rank === 1
                   ? "🥇 1ST PLACE"
                   : data.myTeamResult.rank === 2
                   ? "🥈 2ND PLACE"
@@ -421,6 +475,58 @@ export function LeaderboardClient() {
                     </td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* Timed-Out / Failed Units */}
+      {failedTeams.length > 0 && (
+        <section className="mb-10">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className={`font-bold tracking-widest text-rose-400 uppercase ${isDisplayMode ? "text-xl" : "text-sm"}`}>
+              FAILED / TIME EXPIRED ({failedTeams.length})
+            </h2>
+            <span className="text-xs text-text/40">DID NOT COMPLETE ALL 20 OBJECTIVES</span>
+          </div>
+
+          <div className="border border-rose-500/40 bg-panel/40 overflow-hidden">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-rose-500/30 bg-panel/70 text-text/50 text-[11px] sm:text-xs tracking-wider uppercase">
+                  <th className="py-2 px-3 sm:px-4 w-24">STATUS</th>
+                  <th className="py-2 px-3 sm:px-4">TEAM DESIGNATION</th>
+                  <th className="py-2 px-3 sm:px-4 text-right">SOLVED</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/30 text-xs sm:text-sm">
+                {failedTeams.map((team) => {
+                  const isMyTeam = data?.myTeamResult?.name === team.name;
+                  return (
+                    <tr
+                      key={team.name}
+                      className={`text-text/75 hover:bg-panel/70 transition-colors ${
+                        isMyTeam ? "ring-1 ring-rose-500 bg-rose-950/20" : ""
+                      } ${isDisplayMode ? "text-lg lg:text-xl py-3" : ""}`}
+                    >
+                      <td className="py-2.5 px-3 sm:px-4 font-mono text-rose-400 font-bold whitespace-nowrap">
+                        FAILED
+                      </td>
+                      <td className="py-2.5 px-3 sm:px-4 font-mono flex items-center gap-2">
+                        <span>{team.name}</span>
+                        {isMyTeam && (
+                          <span className="text-[10px] px-1.5 py-0.5 bg-rose-950 text-rose-300 border border-rose-500/50 font-bold uppercase tracking-wider">
+                            YOUR SQUAD
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 sm:px-4 text-right font-mono text-text/60">
+                        {team.progress}/20
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

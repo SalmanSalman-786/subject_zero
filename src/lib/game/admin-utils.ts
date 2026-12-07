@@ -1,3 +1,16 @@
+/** Maximum overall time limit per squad (100 minutes = 6000 seconds). */
+export const TEAM_MAX_DURATION_SECONDS = 100 * 60;
+
+/** True when the squad has solved all 20 objectives. */
+export function isTeamCompleted(progress: number): boolean {
+  return progress >= 20;
+}
+
+/** True when a run has ended (`finished_at` set) without solving all 20 objectives. */
+export function isTeamFailed(progress: number, finishedAt: string | null): boolean {
+  return finishedAt !== null && progress < 20;
+}
+
 export interface PublicTeamProgress {
   name: string;
   progress: number;
@@ -12,6 +25,15 @@ export interface RankedFinishedTeam {
   formattedTime: string;
   duration_seconds: number;
   attempts: number;
+  finished_at: string;
+}
+
+export interface RankedFailedTeam {
+  name: string;
+  progress: number;
+  attempts: number;
+  formattedTime: string;
+  duration_seconds: number;
   finished_at: string;
 }
 
@@ -37,6 +59,8 @@ export interface MyTeamResult {
   formattedTime: string;
   attempts: number;
   finished: boolean;
+  failed?: boolean;
+  progress?: number;
   roundBreakdown?: RoundBreakdown[];
 }
 
@@ -44,6 +68,7 @@ export interface LeaderboardResponse {
   hidden: boolean;
   gameStatus?: string;
   finishedTeams?: RankedFinishedTeam[];
+  failedTeams?: RankedFailedTeam[];
   inProgressTeams?: RankedInProgressTeam[];
   myTeamResult?: MyTeamResult | null;
 }
@@ -185,19 +210,26 @@ export function computeRoundDurations(
 
 /**
  * Sorts public teams into:
- * 1. Finished teams ranked by duration_seconds asc, attempts asc, finished_at asc.
- * 2. In-progress teams ranked by progress desc, attempts asc.
+ * 1. Completed teams (progress >= 20) ranked by duration_seconds asc, attempts asc, finished_at asc.
+ * 2. Failed / timed-out teams (finished_at !== null && progress < 20) sorted by progress desc, duration_seconds asc.
+ * 3. In-progress teams (finished_at === null && progress < 20) sorted by progress desc, attempts asc.
  */
 export function rankLeaderboardTeams(teams: PublicTeamProgress[]): {
   finishedTeams: RankedFinishedTeam[];
+  failedTeams: RankedFailedTeam[];
   inProgressTeams: RankedInProgressTeam[];
 } {
   const finishedList = teams.filter(
-    (t) => t.finished_at !== null && t.duration_seconds !== null
+    (t) => t.finished_at !== null && t.duration_seconds !== null && t.progress >= 20
   );
-  const inProgressList = teams.filter((t) => t.finished_at === null);
+  const failedList = teams.filter(
+    (t) => t.finished_at !== null && t.progress < 20
+  );
+  const inProgressList = teams.filter(
+    (t) => t.finished_at === null && t.progress < 20
+  );
 
-  // 1. Sort finished teams
+  // 1. Sort completed teams
   finishedList.sort((a, b) => {
     const durA = a.duration_seconds ?? Infinity;
     const durB = b.duration_seconds ?? Infinity;
@@ -219,7 +251,25 @@ export function rankLeaderboardTeams(teams: PublicTeamProgress[]): {
     finished_at: t.finished_at!,
   }));
 
-  // 2. Sort in-progress teams
+  // 2. Sort failed / timed-out teams
+  failedList.sort((a, b) => {
+    if (b.progress !== a.progress) return b.progress - a.progress;
+    const durA = a.duration_seconds ?? Infinity;
+    const durB = b.duration_seconds ?? Infinity;
+    if (durA !== durB) return durA - durB;
+    return a.attempts - b.attempts;
+  });
+
+  const rankedFailed: RankedFailedTeam[] = failedList.map((t) => ({
+    name: t.name,
+    progress: t.progress,
+    attempts: t.attempts,
+    formattedTime: formatDurationMmSs(t.duration_seconds ?? 0),
+    duration_seconds: t.duration_seconds ?? 0,
+    finished_at: t.finished_at!,
+  }));
+
+  // 3. Sort in-progress teams
   inProgressList.sort((a, b) => {
     if (b.progress !== a.progress) return b.progress - a.progress;
     return a.attempts - b.attempts;
@@ -233,6 +283,7 @@ export function rankLeaderboardTeams(teams: PublicTeamProgress[]): {
 
   return {
     finishedTeams: rankedFinished,
+    failedTeams: rankedFailed,
     inProgressTeams: rankedInProgress,
   };
 }

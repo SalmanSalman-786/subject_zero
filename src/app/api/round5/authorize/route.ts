@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readFullTeamSession, UnauthorizedError } from "@/lib/session.server";
 import { getServerClient } from "@/lib/supabase/server";
+import { TEAM_MAX_DURATION_SECONDS } from "@/lib/game/admin-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,7 @@ export async function POST() {
     // Verify team is at Round 5 boundary (progress >= 16)
     const { data: team, error: teamErr } = await supabase
       .from("teams")
-      .select("id, progress, finished_at")
+      .select("id, progress, started_at, finished_at")
       .eq("id", teamId)
       .single();
 
@@ -62,6 +63,23 @@ export async function POST() {
         { error: "Investigation has already concluded" },
         { status: 400 }
       );
+    }
+
+    if (team.started_at) {
+      const teamElapsedSec = Math.max(
+        0,
+        Math.floor((Date.now() - new Date(team.started_at).getTime()) / 1000)
+      );
+      if (teamElapsedSec >= TEAM_MAX_DURATION_SECONDS) {
+        await supabase
+          .from("teams")
+          .update({ finished_at: new Date().toISOString() })
+          .eq("id", teamId);
+        return NextResponse.json(
+          { error: "Investigation failed: 100-minute squad time limit exceeded.", failed: true },
+          { status: 403 }
+        );
+      }
     }
 
     // Query existing authorizations for this team
