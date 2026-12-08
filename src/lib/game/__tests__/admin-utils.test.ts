@@ -11,6 +11,8 @@ import {
   TEAM_MAX_DURATION_SECONDS,
   isTeamCompleted,
   isTeamFailed,
+  computeSquadDeadlineIso,
+  getOverdueDeadlineIso,
   PublicTeamProgress,
 } from "../admin-utils";
 
@@ -244,6 +246,35 @@ describe("Admin & Leaderboard Utilities", () => {
       expect(isTeamFailed(20, "2026-10-31T20:30:00Z")).toBe(false);
       expect(isTeamFailed(16, "2026-10-31T20:50:00Z")).toBe(true);
       expect(isTeamFailed(16, null)).toBe(false);
+    });
+
+    it("computes the exact 100-minute deadline timestamp and flags only overdue active squads", () => {
+      const startedAt = "2026-12-08T13:24:33.291Z";
+      const expectedDeadline = computeSquadDeadlineIso(startedAt);
+      expect(expectedDeadline).toBe("2026-12-08T15:04:33.291Z");
+
+      const underLimitMs = new Date("2026-12-08T15:04:32.000Z").getTime();
+      expect(
+        getOverdueDeadlineIso({ startedAt, finishedAt: null, progress: 4, nowMs: underLimitMs })
+      ).toBeNull();
+
+      const overdueMs = new Date("2026-12-08T15:47:11.000Z").getTime();
+      expect(
+        getOverdueDeadlineIso({ startedAt, finishedAt: null, progress: 4, nowMs: overdueMs })
+      ).toBe(expectedDeadline);
+
+      // Already completed or already finished squads must not re-expire
+      expect(
+        getOverdueDeadlineIso({ startedAt, finishedAt: null, progress: 20, nowMs: overdueMs })
+      ).toBeNull();
+      expect(
+        getOverdueDeadlineIso({
+          startedAt,
+          finishedAt: expectedDeadline,
+          progress: 4,
+          nowMs: overdueMs,
+        })
+      ).toBeNull();
     });
   });
 

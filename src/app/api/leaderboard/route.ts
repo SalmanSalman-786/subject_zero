@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerClient } from "@/lib/supabase/server";
 import { readTeamSession } from "@/lib/session.server";
 import { checkRateLimit, getClientIp, RATE_LIMIT_CONFIG } from "@/lib/rate-limits";
+import { expireOverdueTeams, expireTeamIfOverdue } from "@/lib/game/team-expiry.server";
 import {
   shouldHideLeaderboard,
   rankLeaderboardTeams,
@@ -89,6 +90,13 @@ export async function GET(req: NextRequest) {
       if (teamData) {
         myTeamRecord = teamData;
         isTeamFinished = teamData.finished_at !== null || teamData.progress >= 20;
+        if (!isTeamFinished) {
+          const expiredAt = await expireTeamIfOverdue(supabase, myTeamRecord, { gameStatus });
+          if (expiredAt) {
+            myTeamRecord.finished_at = expiredAt;
+            isTeamFinished = true;
+          }
+        }
       }
     }
 
@@ -153,7 +161,18 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const finishedTeamsList = (teamsData || []).filter(
+    const resolvedTeamsData = await expireOverdueTeams(supabase, teamsData || [], {
+      gameStatus,
+    });
+    if (myTeamRecord && !myTeamRecord.finished_at) {
+      const updated = resolvedTeamsData.find((t) => t.id === myTeamRecord!.id);
+      if (updated?.finished_at) {
+        myTeamRecord.finished_at = updated.finished_at;
+        isTeamFinished = true;
+      }
+    }
+
+    const finishedTeamsList = resolvedTeamsData.filter(
       (t) => t.started_at && t.finished_at
     );
     const finishedTeamIds = finishedTeamsList.map((t) => t.id);
@@ -178,7 +197,7 @@ export async function GET(req: NextRequest) {
 
     // Calculate duration strictly as sum of each round's duration for completed teams,
     // or total elapsed time for failed/timed-out teams
-    const publicTeams: PublicTeamProgress[] = (teamsData || []).map((t) => {
+    const publicTeams: PublicTeamProgress[] = resolvedTeamsData.map((t) => {
       let duration_seconds: number | null = null;
       if (t.started_at && t.finished_at) {
         if (t.progress >= 20) {

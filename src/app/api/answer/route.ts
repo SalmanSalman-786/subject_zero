@@ -5,7 +5,7 @@ import { checkAnswer, ORDER } from "@/lib/game/engine.server";
 import { GAME_CONTENT } from "@/lib/game/content.server";
 import { readFullTeamSession, UnauthorizedError } from "@/lib/session.server";
 import { checkRateLimit, getClientIp, RATE_LIMIT_CONFIG } from "@/lib/rate-limits";
-import { TEAM_MAX_DURATION_SECONDS } from "@/lib/game/admin-utils";
+import { expireTeamIfOverdue } from "@/lib/game/team-expiry.server";
 
 export const dynamic = "force-dynamic";
 
@@ -148,26 +148,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Hard 100-minute overall squad deadline check
-    if (teamData?.started_at) {
-      const teamElapsedSec = Math.max(
-        0,
-        Math.floor((Date.now() - new Date(teamData.started_at).getTime()) / 1000)
+    // Hard 100-minute overall squad deadline check (caps finished_at at started_at + 100m)
+    const expiredAt = await expireTeamIfOverdue(
+      supabase,
+      {
+        id: teamId,
+        progress: teamData?.progress ?? 0,
+        started_at: teamData?.started_at ?? null,
+        finished_at: teamData?.finished_at ?? null,
+      },
+      { gameStatus: gameState.status }
+    );
+    if (expiredAt) {
+      return NextResponse.json(
+        {
+          error: "INVESTIGATION FAILED: 100-minute squad time limit exceeded.",
+          finished: true,
+          failed: true,
+        },
+        { status: 403 }
       );
-      if (teamElapsedSec >= TEAM_MAX_DURATION_SECONDS) {
-        await supabase
-          .from("teams")
-          .update({ finished_at: new Date().toISOString() })
-          .eq("id", teamId);
-        return NextResponse.json(
-          {
-            error: "INVESTIGATION FAILED: 100-minute squad time limit exceeded.",
-            finished: true,
-            failed: true,
-          },
-          { status: 403 }
-        );
-      }
     }
 
     const members = membersRes.data ?? [];

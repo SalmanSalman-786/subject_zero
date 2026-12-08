@@ -17,6 +17,7 @@ import {
   RoundBreakdown,
 } from "@/lib/game/admin-utils";
 import { MASTER_ANSWER_KEY } from "@/lib/game/answers.server";
+import { expireTeamIfOverdue } from "@/lib/game/team-expiry.server";
 
 export const dynamic = "force-dynamic";
 
@@ -174,41 +175,23 @@ export async function GET(req: NextRequest) {
     const isOvertime = false;
     const overtimeSeconds = 0;
 
-    // 1. Check hard 100-minute overall squad deadline first (atomic guard avoids duplicate timeout rows)
-    if (
-      teamStartedAtMs &&
-      teamElapsedSeconds >= TEAM_MAX_DURATION_SECONDS &&
-      gameStatus === "running" &&
-      team.lobby_ready &&
-      !finished &&
-      progress < ORDER.length
-    ) {
-      const nowIso = new Date().toISOString();
-      const { data: timedOutRows } = await supabase
-        .from("teams")
-        .update({
-          finished_at: nowIso,
-        })
-        .eq("id", teamId)
-        .is("finished_at", null)
-        .lt("progress", ORDER.length)
-        .select("id");
+    // 1. Check hard 100-minute overall squad deadline first (atomic guard caps finished_at at started_at + 100m)
+    const expiredAt =
+      gameStatus === "running" && team.lobby_ready && !finished && progress < ORDER.length
+        ? await expireTeamIfOverdue(
+            supabase,
+            {
+              id: team.id,
+              progress,
+              started_at: team.started_at,
+              finished_at: team.finished_at,
+            },
+            { pausedOffsetSeconds: currentPauseDuration, gameStatus }
+          )
+        : null;
 
-      if (timedOutRows && timedOutRows.length > 0) {
-        await supabase.from("attempts").insert({
-          team_id: team.id,
-          question_id: "TEAM_TIMEOUT_RECORD",
-          answer_given: JSON.stringify({
-            reason: "100m_limit",
-            round: currentRound,
-            progress,
-            elapsedSeconds: teamElapsedSeconds,
-          }),
-          is_correct: false,
-        });
-      }
-
-      team.finished_at = nowIso;
+    if (expiredAt) {
+      team.finished_at = expiredAt;
       finished = true;
       roundRemainingSeconds = 0;
     } else if (roundStartedAt) {

@@ -11,6 +11,40 @@ export function isTeamFailed(progress: number, finishedAt: string | null): boole
   return finishedAt !== null && progress < 20;
 }
 
+/** Computes the exact 100-minute deadline ISO timestamp for a squad. */
+export function computeSquadDeadlineIso(
+  startedAt: string,
+  pausedOffsetSeconds = 0
+): string {
+  const deadlineMs =
+    new Date(startedAt).getTime() +
+    (TEAM_MAX_DURATION_SECONDS + Math.max(0, pausedOffsetSeconds)) * 1000;
+  return new Date(deadlineMs).toISOString();
+}
+
+/**
+ * Returns the capped deadline ISO timestamp if an active squad has exceeded the
+ * 100-minute overall limit (`started_at` set, `finished_at === null`, `progress < 20`),
+ * or `null` if the squad is still within budget or already finished.
+ */
+export function getOverdueDeadlineIso(params: {
+  startedAt: string | null;
+  finishedAt: string | null;
+  progress: number;
+  nowMs?: number;
+  pausedOffsetSeconds?: number;
+}): string | null {
+  const { startedAt, finishedAt, progress, nowMs = Date.now(), pausedOffsetSeconds = 0 } = params;
+  if (!startedAt || finishedAt !== null || progress >= 20) return null;
+  const safePause = Math.max(0, pausedOffsetSeconds);
+  const elapsedSeconds = Math.max(
+    0,
+    Math.floor((nowMs - new Date(startedAt).getTime()) / 1000) - safePause
+  );
+  if (elapsedSeconds < TEAM_MAX_DURATION_SECONDS) return null;
+  return computeSquadDeadlineIso(startedAt, safePause);
+}
+
 export interface PublicTeamProgress {
   name: string;
   progress: number;

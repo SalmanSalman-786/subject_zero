@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdmin, UnauthorizedError } from "@/lib/session.server";
 import { getServerClient } from "@/lib/supabase/server";
+import { expireOverdueTeams } from "@/lib/game/team-expiry.server";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,12 @@ export async function GET() {
 
     const supabase = getServerClient();
 
-    const [teamsRes, attemptsRes, membersRes] = await Promise.all([
+    const [gameStateRes, teamsRes, attemptsRes, membersRes] = await Promise.all([
+      supabase
+        .from("game_state")
+        .select("status")
+        .eq("id", 1)
+        .single(),
       supabase
         .from("teams")
         .select("id, name, join_code, progress, attempts, started_at, finished_at, disqualified, created_at, lobby_ready")
@@ -39,6 +45,10 @@ export async function GET() {
         { status: 500 }
       );
     }
+
+    const resolvedTeams = await expireOverdueTeams(supabase, teamsRes.data || [], {
+      gameStatus: gameStateRes.data?.status,
+    });
 
     const lastAttemptMap = new Map<string, string>();
     const wrongAttemptsByTeamAndQuestion = new Map<string, number>();
@@ -75,7 +85,7 @@ export async function GET() {
       }
     }
 
-    const teams = (teamsRes.data || []).map((t) => {
+    const teams = resolvedTeams.map((t) => {
       let currentQuestionWrongAttempts = 0;
       if (t.progress < 20) {
         const roomNum = Math.floor(t.progress / 4) + 1;
