@@ -174,7 +174,7 @@ export async function GET(req: NextRequest) {
     const isOvertime = false;
     const overtimeSeconds = 0;
 
-    // 1. Check hard 100-minute overall squad deadline first
+    // 1. Check hard 100-minute overall squad deadline first (atomic guard avoids duplicate timeout rows)
     if (
       teamStartedAtMs &&
       teamElapsedSeconds >= TEAM_MAX_DURATION_SECONDS &&
@@ -184,24 +184,29 @@ export async function GET(req: NextRequest) {
       progress < ORDER.length
     ) {
       const nowIso = new Date().toISOString();
-      await supabase.from("attempts").insert({
-        team_id: team.id,
-        question_id: "TEAM_TIMEOUT_RECORD",
-        answer_given: JSON.stringify({
-          reason: "100m_limit",
-          round: currentRound,
-          progress,
-          elapsedSeconds: teamElapsedSeconds,
-        }),
-        is_correct: false,
-      });
-
-      await supabase
+      const { data: timedOutRows } = await supabase
         .from("teams")
         .update({
           finished_at: nowIso,
         })
-        .eq("id", teamId);
+        .eq("id", teamId)
+        .is("finished_at", null)
+        .lt("progress", ORDER.length)
+        .select("id");
+
+      if (timedOutRows && timedOutRows.length > 0) {
+        await supabase.from("attempts").insert({
+          team_id: team.id,
+          question_id: "TEAM_TIMEOUT_RECORD",
+          answer_given: JSON.stringify({
+            reason: "100m_limit",
+            round: currentRound,
+            progress,
+            elapsedSeconds: teamElapsedSeconds,
+          }),
+          is_correct: false,
+        });
+      }
 
       team.finished_at = nowIso;
       finished = true;
@@ -228,50 +233,60 @@ export async function GET(req: NextRequest) {
         if (currentRound < 5) {
           const nextProgress = currentRound * 4;
 
-          // Record round timeout (duration = 600s, debt = 0)
-          await supabase.from("attempts").insert({
-            team_id: team.id,
-            question_id: `ROUND_${currentRound}_RECORD`,
-            answer_given: JSON.stringify({
-              round: currentRound,
-              durationSeconds: effectiveBudget,
-              debtSeconds: 0,
-              effectiveBudgetSeconds: effectiveBudget,
-            }),
-            is_correct: true,
-          });
-
-          await supabase
+          // Atomic guard: only 1 of the 4 polling players wins the round advance & records ROUND_X_RECORD
+          const { data: advancedRows } = await supabase
             .from("teams")
             .update({
               progress: nextProgress,
               current_round_started_at: null, // Allow next operator to read description first!
             })
-            .eq("id", teamId);
+            .eq("id", teamId)
+            .lt("progress", nextProgress)
+            .is("finished_at", null)
+            .select("id");
+
+          if (advancedRows && advancedRows.length > 0) {
+            await supabase.from("attempts").insert({
+              team_id: team.id,
+              question_id: `ROUND_${currentRound}_RECORD`,
+              answer_given: JSON.stringify({
+                round: currentRound,
+                durationSeconds: effectiveBudget,
+                debtSeconds: 0,
+                effectiveBudgetSeconds: effectiveBudget,
+              }),
+              is_correct: true,
+            });
+          }
 
           progress = nextProgress;
           currentRound = Math.min(5, Math.floor(progress / 4) + 1);
           roundRemainingSeconds = effectiveBudget;
         } else if (currentRound === 5) {
-          // Round 5 timeout ends the team's run as failed/incomplete (progress stays < 20)
-          await supabase.from("attempts").insert({
-            team_id: team.id,
-            question_id: "ROUND_5_RECORD",
-            answer_given: JSON.stringify({
-              round: 5,
-              durationSeconds: effectiveBudget,
-              debtSeconds: 0,
-              effectiveBudgetSeconds: effectiveBudget,
-            }),
-            is_correct: true,
-          });
-
-          await supabase
+          // Round 5 timeout ends the team's run as failed/incomplete (atomic guard prevents duplicate records)
+          const { data: r5TimedOutRows } = await supabase
             .from("teams")
             .update({
               finished_at: nowIso,
             })
-            .eq("id", teamId);
+            .eq("id", teamId)
+            .is("finished_at", null)
+            .lt("progress", ORDER.length)
+            .select("id");
+
+          if (r5TimedOutRows && r5TimedOutRows.length > 0) {
+            await supabase.from("attempts").insert({
+              team_id: team.id,
+              question_id: "ROUND_5_RECORD",
+              answer_given: JSON.stringify({
+                round: 5,
+                durationSeconds: effectiveBudget,
+                debtSeconds: 0,
+                effectiveBudgetSeconds: effectiveBudget,
+              }),
+              is_correct: true,
+            });
+          }
 
           team.finished_at = nowIso;
           finished = true;

@@ -222,13 +222,13 @@ export function PlayClient() {
       pollTimerRef.current = setTimeout(async () => {
         if (!isMounted || document.hidden) return;
         await fetchState();
-        // Responsive polling interval: 1500ms when waiting in standby so turn swaps swap automatically without page refresh
+        // Responsive polling interval: 2500ms when waiting in standby, 3000ms for active player
         const baseInterval =
           gameState?.gameStatus === "running"
             ? !gameState.isMyTurn
-              ? 1500
-              : 2000
-            : 3000;
+              ? 2500
+              : 3000
+            : 4000;
         const backoffMultiplier = Math.min(4, Math.pow(1.5, failureCountRef.current));
         schedulePoll(baseInterval * backoffMultiplier);
       }, delayMs);

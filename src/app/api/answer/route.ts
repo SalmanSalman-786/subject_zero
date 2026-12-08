@@ -240,45 +240,48 @@ export async function POST(req: NextRequest) {
         })
         .eq("id", currentMember.id);
 
-      // Check how many other members have already submitted
-      const otherSubmittedCount = members.filter(
-        (m) => m.id !== currentMember.id && m.round5_submitted
-      ).length;
+      // Re-query fresh submitted state after our update to eliminate concurrent 4th-player race conditions
+      const { data: freshMembers } = await supabase
+        .from("team_members")
+        .select("id, round5_submitted")
+        .eq("team_id", teamId);
 
-      const totalSubmitted = otherSubmittedCount + 1;
-      const isLastSubmitter = totalSubmitted === 4;
+      const totalSubmitted = (freshMembers ?? []).filter((m) => m.round5_submitted).length;
+      const isLastSubmitter = totalSubmitted >= 4;
 
       if (isLastSubmitter) {
-        // All 4 objectives secured! Finalize the competition for this team
+        // Atomically finalize only once if multiple players finish at the exact same millisecond
         const nowIso = new Date().toISOString();
-
-        // Compute Round 5 duration with time debt inherited from Round 4
-        const r5StartMs = teamData?.current_round_started_at
-          ? new Date(teamData.current_round_started_at).getTime()
-          : Date.now();
-        const r5Elapsed = Math.max(0, Math.floor((Date.now() - r5StartMs) / 1000));
-        const r5Actual = Math.min(r5Elapsed, 600);
-
-        await supabase.from("attempts").insert({
-          team_id: teamId,
-          question_id: "ROUND_5_RECORD",
-          answer_given: JSON.stringify({
-            round: 5,
-            durationSeconds: r5Actual,
-            debtSeconds: 0,
-            effectiveBudgetSeconds: 600,
-          }),
-          is_correct: true,
-        });
-
-        await supabase
+        const { data: finalizedTeam } = await supabase
           .from("teams")
           .update({
             progress: 20,
             finished_at: nowIso,
             started_at: teamData?.started_at ?? nowIso,
           })
-          .eq("id", teamId);
+          .eq("id", teamId)
+          .is("finished_at", null)
+          .select("id");
+
+        if (finalizedTeam && finalizedTeam.length > 0) {
+          const r5StartMs = teamData?.current_round_started_at
+            ? new Date(teamData.current_round_started_at).getTime()
+            : Date.now();
+          const r5Elapsed = Math.max(0, Math.floor((Date.now() - r5StartMs) / 1000));
+          const r5Actual = Math.min(r5Elapsed, 600);
+
+          await supabase.from("attempts").insert({
+            team_id: teamId,
+            question_id: "ROUND_5_RECORD",
+            answer_given: JSON.stringify({
+              round: 5,
+              durationSeconds: r5Actual,
+              debtSeconds: 0,
+              effectiveBudgetSeconds: 600,
+            }),
+            is_correct: true,
+          });
+        }
 
         return NextResponse.json({
           correct: true,

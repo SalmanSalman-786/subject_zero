@@ -10,7 +10,7 @@ describe("Rate Limiting Configuration", () => {
     expect(config.ANSWER_PER_IP.max).toBe(30);
     expect(config.JOIN_PER_IP.max).toBe(15);
     expect(config.LEADERBOARD_PER_IP.max).toBe(30);
-    expect(config.STATE_PER_IP.max).toBe(60);
+    expect(config.STATE_PER_IP.max).toBe(180);
     expect(config.JOIN_FAILURES_GLOBAL.max).toBe(60);
     expect(config.ADMIN_LOGIN_PER_IP.max).toBe(5);
     vi.unstubAllEnvs();
@@ -26,7 +26,7 @@ describe("Rate Limiting Configuration", () => {
     expect(config.ANSWER_PER_IP.max).toBe(600);
     expect(config.JOIN_PER_IP.max).toBe(300);
     expect(config.LEADERBOARD_PER_IP.max).toBe(600);
-    expect(config.STATE_PER_IP.max).toBe(1200);
+    expect(config.STATE_PER_IP.max).toBe(5000);
     // Admin login stays strict
     expect(config.ADMIN_LOGIN_PER_IP.max).toBe(5);
     // Global join failure limit

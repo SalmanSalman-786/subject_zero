@@ -51,7 +51,7 @@ export function getRateLimitConfig() {
       windowSeconds: 60,
     },
     STATE_PER_IP: {
-      max: customState ?? (isOnsite ? 1200 : 60),
+      max: customState ?? (isOnsite ? 5000 : 180),
       windowSeconds: 60,
     },
     ADMIN_LOGIN_PER_IP: {
