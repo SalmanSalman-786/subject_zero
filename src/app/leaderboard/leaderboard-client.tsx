@@ -343,8 +343,6 @@ export function LeaderboardClient() {
                   ? "🥇 1ST PLACE"
                   : data.myTeamResult.rank === 2
                   ? "🥈 2ND PLACE"
-                  : data.myTeamResult.rank === 3
-                  ? "🥉 3RD PLACE"
                   : `POSITION #${data.myTeamResult.rank}`}
               </span>
             </div>
@@ -404,9 +402,6 @@ export function LeaderboardClient() {
                   } else if (team.rank === 2) {
                     podiumClass = "text-slate-200 font-semibold bg-slate-900/30 border-l-2 border-l-slate-400";
                     rankBadge = "02 [2ND]";
-                  } else if (team.rank === 3) {
-                    podiumClass = "text-amber-600/90 font-medium bg-amber-950/10 border-l-2 border-l-amber-700/60";
-                    rankBadge = "03 [3RD]";
                   }
 
                   return (

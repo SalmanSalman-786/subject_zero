@@ -438,9 +438,6 @@ export function TabTeams({ teams, gameStatus, serverTime, onRefresh }: TabTeamsP
                 } else if (rank === 2) {
                   rankBadge = "🥈 #2";
                   rankBadgeClass = "text-slate-200 font-bold bg-slate-900/40 px-1.5 py-0.5 border border-slate-400/40";
-                } else if (rank === 3) {
-                  rankBadge = "🥉 #3";
-                  rankBadgeClass = "text-amber-600 font-bold bg-amber-950/20 px-1.5 py-0.5 border border-amber-700/40";
                 } else if (rank) {
                   rankBadge = `#${rank}`;
                   rankBadgeClass = "text-cyan-400 font-bold";
